@@ -257,7 +257,9 @@
     <section class="panel" aria-labelledby="listTitle">
       <h2 id="listTitle">قائمة الجرد</h2>
       <div class="toolbar" aria-label="النسخ الاحتياطي والبيانات">
-        <button id="exportCsv" type="button">تصدير CSV / Excel</button>
+        <button id="exportExcel" type="button">تصدير Excel</button>
+        <button id="exportCsv" type="button">تصدير CSV</button>
+        <button id="exportPdf" type="button">طباعة / حفظ PDF</button>
         <button id="exportJson" type="button">نسخة JSON</button>
         <button id="importButton" type="button">استيراد JSON</button>
         <button id="demoButton" type="button">تجربة بيانات نموذجية</button>
@@ -490,7 +492,69 @@
       }
 
       function csvCell(value) {
-        return `"${String(value).replace(/"/g, '""')}"`;
+        return `"${String(value).replace(/\r\n?|\n/g, " ").replace(/"/g, '""')}"`;
+      }
+
+      function xmlEscape(value) {
+        return String(value)
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+
+      function exportRows() {
+        return [
+          ["المرجع", "اسم القطعة", "الفئة", "الكمية (1er comptage)", "الحالة", "الموقع", "ملاحظة", "التوقيت"],
+          ...records.map((record) => [
+            record.reference, record.designation, record.category, record.quantity,
+            record.status, record.location, record.observation, record.updatedAt
+          ])
+        ];
+      }
+
+      function spreadsheetCell(value, type) {
+        return `<Cell><Data ss:Type="${type}">${xmlEscape(value)}</Data></Cell>`;
+      }
+
+      function buildPrintDocument() {
+        const headers = ["المرجع", "اسم القطعة", "الفئة", "الكمية (1er comptage)", "الحالة", "الموقع", "ملاحظة", "التوقيت"];
+        const rows = records.map((record) => [
+          record.reference, record.designation, record.category, record.quantity,
+          record.status, record.location, record.observation,
+          new Date(record.updatedAt).toLocaleString("ar-DZ")
+        ]);
+        const body = rows.length
+          ? rows.map((row) => `<tr>${row.map((value, index) => `<td${index === 7 ? ' class="timestamp"' : ""}>${escapeHtml(value)}</td>`).join("")}</tr>`).join("")
+          : `<tr><td colspan="8" class="empty">لا توجد بيانات جرد.</td></tr>`;
+        return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>جرد قطع الغيار - مؤسسة الغلة</title>
+<style>
+@page{size:A4 landscape;margin:10mm}
+*{box-sizing:border-box}
+body{font:11px/1.45 Arial,Tahoma,sans-serif;color:#111;margin:0;direction:rtl}
+h1{font-size:20px;margin:0 0 4px}
+.subtitle{margin:0 0 10px;color:#444}
+.summary{margin:0 0 10px;font-size:10px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{border:1px solid #777;padding:5px 4px;text-align:right;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}
+th{background:#e7edf0;font-weight:bold}
+thead{display:table-header-group}
+tr{break-inside:avoid}
+.timestamp{direction:ltr;text-align:left;unicode-bidi:plaintext;font-size:9px}
+.empty{text-align:center;padding:14px}
+@media screen{body{padding:16px}button{margin-bottom:12px;padding:10px 18px;font-size:15px}@page{margin:10mm}}
+@media print{.print-button{display:none}}
+</style></head><body>
+<button class="print-button" onclick="window.print()">طباعة / حفظ PDF</button>
+<h1>الجرد السنوي لقطع الغيار · SARL PLASTIQUE EL-GHALLA</h1>
+<p class="subtitle">إقفال السنة المالية 2026 · الفريق الأول (1er comptage) · 01–03 جانفي 2027</p>
+<p class="summary">عدد الأسطر: ${records.length.toLocaleString("ar-DZ")} · إجمالي الكميات: ${records.reduce((sum, record) => sum + record.quantity, 0).toLocaleString("ar-DZ")} · تاريخ الطباعة: ${escapeHtml(new Date().toLocaleString("ar-DZ"))}</p>
+<table><colgroup><col style="width:11%"><col style="width:15%"><col style="width:10%"><col style="width:11%"><col style="width:9%"><col style="width:12%"><col style="width:20%"><col style="width:12%"></colgroup>
+<thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
+</body></html>`;
       }
 
       function downloadFile(name, content, type) {
@@ -581,15 +645,40 @@
       });
 
       $("exportCsv").addEventListener("click", () => {
-        const rows = [
-          ["المرجع", "اسم القطعة", "الفئة", "الكمية (1er comptage)", "الحالة", "الموقع", "ملاحظة", "التوقيت"],
-          ...records.map((record) => [
-            record.reference, record.designation, record.category, record.quantity,
-            record.status, record.location, record.observation, record.updatedAt
-          ])
-        ];
+        const rows = exportRows();
         const csv = "\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n");
         downloadFile(`inventaire-el-ghalla-${fileDate()}.csv`, csv, "text/csv;charset=utf-8");
+      });
+
+      $("exportExcel").addEventListener("click", () => {
+        const rows = exportRows();
+        const worksheetRows = rows.map((row, rowIndex) => {
+          const cells = row.map((value, cellIndex) =>
+            spreadsheetCell(value, rowIndex > 0 && cellIndex === 3 ? "Number" : "String")).join("");
+          return `<Row${rowIndex === 0 ? ' ss:StyleID="Header"' : ""}>${cells}</Row>`;
+        }).join("");
+        const workbook = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel">
+<Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10"/></Style><Style ss:ID="Header"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/><Interior ss:Color="#DCE8E3" ss:Pattern="Solid"/></Style></Styles>
+<Worksheet ss:Name="الجرد"><Table ss:ExpandedColumnCount="8" ss:ExpandedRowCount="${rows.length}" x:FullColumns="1" x:FullRows="1">
+<Column ss:Width="100"/><Column ss:Width="150"/><Column ss:Width="100"/><Column ss:Width="115"/><Column ss:Width="85"/><Column ss:Width="100"/><Column ss:Width="220"/><Column ss:Width="150"/>
+${worksheetRows}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><DisplayRightToLeft/><FreezePanes/><FrozenNoSplit/><SplitHorizontal>1</SplitHorizontal><TopRowBottomPane>1</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet></Workbook>`;
+        downloadFile(`inventaire-el-ghalla-${fileDate()}.xml`, workbook, "application/vnd.ms-excel;charset=utf-8");
+      });
+
+      $("exportPdf").addEventListener("click", () => {
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) {
+          showNotice("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.", true);
+          return;
+        }
+        printWindow.document.open();
+        printWindow.document.write(buildPrintDocument());
+        printWindow.document.close();
+        printWindow.addEventListener("load", () => {
+          printWindow.setTimeout(() => printWindow.print(), 250);
+        }, { once: true });
       });
 
       $("exportJson").addEventListener("click", () => {
