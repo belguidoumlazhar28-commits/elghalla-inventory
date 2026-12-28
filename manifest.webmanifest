@@ -1,0 +1,20 @@
+{
+  "name": "الجرد الميداني | مؤسسة الغلة",
+  "short_name": "جرد الغلة",
+  "description": "الجرد السنوي لقطع الغيار - الفريق الأول",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101820",
+  "theme_color": "#101820",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
